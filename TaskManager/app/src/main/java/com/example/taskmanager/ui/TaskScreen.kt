@@ -50,22 +50,11 @@ import com.example.taskmanager.mvi.DeleteTask
 import com.example.taskmanager.mvi.ToggleTask
 import com.example.taskmanager.viewmodel.TaskViewModel
 
-// BUG #18: ViewModel created with the constructor inside a Composable.
-// Every recomposition triggered by parent state changes will create a new
-// TaskViewModel instance, losing all state. The new VM immediately re-fetches
-// data, causing infinite loops of recomposition → load → recompose.
-// Fix: use `viewModel<TaskViewModel>()` from lifecycle-viewmodel-compose so
-// the instance is scoped to the NavBackStackEntry / Activity.
 @Composable
 fun TaskScreen(viewModel: TaskViewModel = TaskViewModel()) {
 
     val state by viewModel.taskState.collectAsState()
 
-    // BUG #19: Local UI state created without `remember`.
-    // On every recomposition these `mutableStateOf` calls produce brand-new
-    // state objects. Any text the user has typed is thrown away the moment
-    // something else causes a recomposition (e.g. the loading spinner appearing).
-    // Fix: wrap each in `remember { mutableStateOf(...) }`.
     var showDialog by mutableStateOf(false)
     var titleInput by mutableStateOf("")
     var descriptionInput by mutableStateOf("")
@@ -78,49 +67,35 @@ fun TaskScreen(viewModel: TaskViewModel = TaskViewModel()) {
             }
         }
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp)
-        ) {
-            // BUG #20: Hardcoded strings throughout — none are in strings.xml.
-            // This prevents localisation and makes the app inaccessible to
-            // non-English speakers. All user-visible strings should use
-            // `stringResource(R.string.*)`.
-            Text(
-                text = "My Tasks",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = "My Tasks",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
 
-            if (state.isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                // BUG #21: No `key` parameter in `items { }`.
-                // Without keys Compose cannot match list items across recompositions.
-                // When an item is deleted or reordered, Compose re-uses the wrong
-                // slot, producing incorrect animations, wrong checked states, and
-                // potential crashes with remembered child state.
-                // Fix: `items(state.tasks, key = { it.id }) { task -> … }`
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.tasks) { task ->
-                        TaskItem(
-                            task = task,
-                            onToggle = { viewModel.processIntent(ToggleTask(task.id)) },
-                            onDelete = { viewModel.processIntent(DeleteTask(task.id)) }
-                        )
+                if (state.isLoading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(state.tasks) { task ->
+                            TaskItem(
+                                task = task,
+                                onToggle = { viewModel.processIntent(ToggleTask(task.id)) },
+                                onDelete = { viewModel.processIntent(DeleteTask(task.id)) }
+                            )
+                        }
                     }
                 }
             }
-
-            // BUG #22: Error state is stored in TaskState but never rendered.
-            // If the repository throws, `errorMessage` is set but the UI only
-            // checks `isLoading`. The user sees a blank list with no feedback.
-        }
     }
 
     if (showDialog) {
@@ -133,18 +108,11 @@ fun TaskScreen(viewModel: TaskViewModel = TaskViewModel()) {
             onPriorityChange = { priorityInput = it },
             onDismiss = { showDialog = false },
             onConfirm = {
-                // BUG #23: No input validation before dispatching the intent.
-                // An empty title is allowed through; the repository will happily
-                // store a Task with an empty string, and the list will show a
-                // blank card. At minimum, check `titleInput.isNotBlank()`.
                 viewModel.processIntent(
                     AddTask(
                         title = titleInput,
                         description = descriptionInput,
-                        priority = priorityInput.toInt() // BUG #24: Unguarded toInt() call.
-                        // If the user types anything non-numeric (letters, symbols,
-                        // or leaves the field blank) this throws NumberFormatException
-                        // and crashes. Fix: use `toIntOrNull() ?: 0`.
+                        priority = priorityInput.toInt()
                     )
                 )
                 showDialog = false
@@ -159,11 +127,6 @@ fun TaskItem(
     onToggle: () -> Unit,
     onDelete: () -> Unit
 ) {
-    // BUG #25: Heavy/pure computation run on every recomposition.
-    // `getPriorityColor` contains a `when` with string comparisons. While cheap
-    // here, this pattern encourages doing expensive work (sorting, filtering,
-    // formatting) directly in the composition phase. The result should either be
-    // derived once in the ViewModel/state, or wrapped in `remember(task.priority)`.
     val priorityColor = getPriorityColor(task.priority)
 
     Card(
@@ -214,10 +177,6 @@ fun TaskItem(
     }
 }
 
-// BUG #26: Magic numbers with no explanation.
-// 1, 2, 3 mean nothing without a comment or, better, a Priority enum.
-// A new developer (or even the original author six months later) cannot tell
-// which color maps to which business concept.
 fun getPriorityColor(priority: Int): Color {
     return when (priority) {
         1 -> Color(0xFF4CAF50)
@@ -240,39 +199,39 @@ fun AddTaskDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add New Task") },    // hardcoded
+        title = { Text("Add New Task") },
         text = {
             Column {
                 OutlinedTextField(
                     value = titleInput,
                     onValueChange = onTitleChange,
-                    label = { Text("Title") },   // hardcoded
+                    label = { Text("Title") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = descriptionInput,
                     onValueChange = onDescriptionChange,
-                    label = { Text("Description") },  // hardcoded
+                    label = { Text("Description") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = priorityInput,
                     onValueChange = onPriorityChange,
-                    label = { Text("Priority (1-3)") },  // hardcoded
+                    label = { Text("Priority (1-3)") },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
             Button(onClick = onConfirm) {
-                Text("Add")   // hardcoded
+                Text("Add")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")  // hardcoded
+                Text("Cancel")
             }
         }
     )
